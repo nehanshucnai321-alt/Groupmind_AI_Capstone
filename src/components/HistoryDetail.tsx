@@ -1,4 +1,5 @@
-import { ArrowLeft, Calendar, Trophy, XCircle, Target, Brain, FileText, Heart } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
 
 interface DebateHistory {
   id: string;
@@ -18,6 +19,8 @@ interface DebateHistory {
     tone: number;
     persuasiveness: number;
   };
+  feedback: string;
+  userEmail?: string;
 }
 
 interface HistoryDetailProps {
@@ -26,148 +29,152 @@ interface HistoryDetailProps {
 }
 
 const HistoryDetail = ({ debate, onBack }: HistoryDetailProps) => {
-  const getResultIcon = (result: string) => {
-    switch (result) {
-      case "Won":
-        return <Trophy className="w-5 h-5 text-success" />;
-      case "Lost":
-        return <XCircle className="w-5 h-5 text-destructive" />;
-      default:
-        return <Target className="w-5 h-5 text-muted-foreground" />;
-    }
+  const getScoreColor = (score: number) => {
+    if (score >= 80) return "text-green-600";
+    if (score >= 60) return "text-blue-600";
+    if (score >= 40) return "text-yellow-600";
+    return "text-red-600";
   };
 
-  const getResultStyle = (result: string) => {
-    switch (result) {
-      case "Won":
-        return "bg-success/10 text-success border-success/20";
-      case "Lost":
-        return "bg-destructive/10 text-destructive border-destructive/20";
-      default:
-        return "bg-muted text-muted-foreground border-border";
-    }
+  const getScoreBarColor = (score: number) => {
+    if (score >= 80) return "bg-green-500";
+    if (score >= 60) return "bg-blue-500";
+    if (score >= 40) return "bg-yellow-500";
+    return "bg-red-500";
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-    });
+  const getScoreInterpretation = (score: number) => {
+    if (score >= 80) return "Excellent";
+    if (score >= 60) return "Good";
+    if (score >= 40) return "Satisfactory";
+    return "Needs Improvement";
   };
-
-  const scoreCategories = [
-    { key: "logic", label: "Logic", icon: Brain, color: "from-blue-500 to-blue-600" },
-    { key: "evidence", label: "Evidence", icon: FileText, color: "from-emerald-500 to-emerald-600" },
-    { key: "tone", label: "Tone", icon: Heart, color: "from-pink-500 to-pink-600" },
-    { key: "persuasiveness", label: "Persuasiveness", icon: Target, color: "from-amber-500 to-amber-600" },
-  ];
 
   return (
     <div className="min-h-screen bg-background">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Header */}
-        <div className="mb-8 animate-fade-in">
+        {/* Header with Back Button */}
+        <div className="flex items-center gap-3 mb-8">
           <button
             onClick={onBack}
-            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-4"
+            className="hover:bg-muted p-2 rounded-lg transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back to History
+            <ArrowLeft className="w-5 h-5" />
           </button>
+          <h1 className="font-display text-3xl font-bold">{debate.topic}</h1>
+        </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        {/* Debate Info Card */}
+        <div className="card-base p-6 mb-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold">{debate.topic}</h1>
-              <div className="flex items-center gap-3 mt-2 text-muted-foreground">
-                <span className="flex items-center gap-1">
-                  <Calendar className="w-4 h-4" />
-                  {formatDate(debate.date)}
+              <p className="text-sm text-muted-foreground uppercase">Date</p>
+              <p className="font-semibold">{new Date(debate.date).toLocaleDateString()}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground uppercase">Opponent</p>
+              <p className="font-semibold">{debate.opponent}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground uppercase">Result</p>
+              <p className="font-semibold">{debate.result}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground uppercase">Overall Score</p>
+              <p className={`font-bold text-xl ${getScoreColor(debate.finalScore)}`}>
+                {debate.finalScore.toFixed(1)}/100
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* AI Scoring Breakdown */}
+        <div className="card-base p-6 mb-6">
+          <h2 className="font-display text-2xl font-bold mb-6">AI Scoring Analysis</h2>
+
+          <div className="space-y-6">
+            {/* Logic Score */}
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <label className="font-semibold">Logic & Clarity</label>
+                <span className={`font-bold text-lg ${getScoreColor(debate.aiScores.logic)}`}>
+                  {debate.aiScores.logic}/100
                 </span>
-                <span>vs {debate.opponent}</span>
               </div>
+              <Progress
+                value={debate.aiScores.logic}
+                className="h-2"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                {getScoreInterpretation(debate.aiScores.logic)}
+              </p>
             </div>
 
-            <div className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium border ${getResultStyle(debate.result)}`}>
-              {getResultIcon(debate.result)}
-              {debate.result}
+            {/* Evidence Score */}
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <label className="font-semibold">Evidence Quality</label>
+                <span className={`font-bold text-lg ${getScoreColor(debate.aiScores.evidence)}`}>
+                  {debate.aiScores.evidence}/100
+                </span>
+              </div>
+              <Progress
+                value={debate.aiScores.evidence}
+                className="h-2"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                {getScoreInterpretation(debate.aiScores.evidence)}
+              </p>
+            </div>
+
+            {/* Tone Score */}
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <label className="font-semibold">Tone & Professionalism</label>
+                <span className={`font-bold text-lg ${getScoreColor(debate.aiScores.tone)}`}>
+                  {debate.aiScores.tone}/100
+                </span>
+              </div>
+              <Progress
+                value={debate.aiScores.tone}
+                className="h-2"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                {getScoreInterpretation(debate.aiScores.tone)}
+              </p>
+            </div>
+
+            {/* Persuasiveness Score */}
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <label className="font-semibold">Persuasiveness</label>
+                <span className={`font-bold text-lg ${getScoreColor(debate.aiScores.persuasiveness)}`}>
+                  {debate.aiScores.persuasiveness}/100
+                </span>
+              </div>
+              <Progress
+                value={debate.aiScores.persuasiveness}
+                className="h-2"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                {getScoreInterpretation(debate.aiScores.persuasiveness)}
+              </p>
             </div>
           </div>
         </div>
 
-        {/* Final Score */}
-        <div className="card-base p-6 text-center mb-8 animate-slide-up">
-          <p className="text-sm text-muted-foreground mb-2">Final Score</p>
-          <p className="font-display text-5xl font-bold gradient-text">{debate.finalScore}</p>
-          <p className="text-muted-foreground mt-1">out of 100</p>
-        </div>
-
-        {/* Round by Round */}
-        <div className="card-base mb-8 animate-slide-up" style={{ animationDelay: "0.1s" }}>
-          <div className="p-4 border-b border-border">
-            <h2 className="font-display font-semibold">Round Summary</h2>
+        {/* AI Feedback */}
+        {debate.feedback && (
+          <div className="card-base p-6 bg-blue-50 border border-blue-200">
+            <h3 className="font-semibold mb-3 flex items-center gap-2">
+              <Check className="w-5 h-5 text-blue-600" />
+              AI Feedback
+            </h3>
+            <p className="text-sm text-gray-700 leading-relaxed">
+              {debate.feedback}
+            </p>
           </div>
-
-          <div className="divide-y divide-border">
-            {debate.rounds.map((round, index) => (
-              <div key={index} className="p-4 flex items-center justify-between">
-                <div>
-                  <h3 className="font-medium">{round.name}</h3>
-                  <p className="text-sm text-muted-foreground">Round {index + 1}</p>
-                </div>
-
-                <div className="flex items-center gap-6">
-                  <div className="text-center">
-                    <p className="text-xs text-muted-foreground mb-1">You</p>
-                    <p className={`font-display text-xl font-bold ${round.scoreA > round.scoreB ? "text-success" : round.scoreA < round.scoreB ? "text-destructive" : "text-foreground"}`}>
-                      {round.scoreA}
-                    </p>
-                  </div>
-                  <div className="text-muted-foreground">vs</div>
-                  <div className="text-center">
-                    <p className="text-xs text-muted-foreground mb-1">Opponent</p>
-                    <p className="font-display text-xl font-bold text-muted-foreground">
-                      {round.scoreB || "-"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* AI Scores Breakdown */}
-        <div className="card-base p-6 animate-slide-up" style={{ animationDelay: "0.2s" }}>
-          <h2 className="font-display font-semibold mb-6">AI Score Breakdown</h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            {scoreCategories.map((category) => {
-              const Icon = category.icon;
-              const score = debate.aiScores[category.key as keyof typeof debate.aiScores];
-
-              return (
-                <div key={category.key} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-8 h-8 rounded-lg bg-gradient-to-br ${category.color} flex items-center justify-center`}>
-                        <Icon className="w-4 h-4 text-white" />
-                      </div>
-                      <span className="font-medium">{category.label}</span>
-                    </div>
-                    <span className="font-display text-xl font-bold">{score}</span>
-                  </div>
-                  <div className="score-bar h-3">
-                    <div
-                      className={`score-bar-fill bg-gradient-to-r ${category.color}`}
-                      style={{ width: `${score}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

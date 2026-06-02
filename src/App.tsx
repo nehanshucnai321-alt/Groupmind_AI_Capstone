@@ -14,33 +14,50 @@ import Leaderboard from "./components/Leaderboard";
 import HistoryList from "./components/HistoryList";
 import NotFound from "./pages/NotFound";
 
-import { loginUser, signupUser, getCurrentUser, logoutUser } from "./lib/authService";
+import { loginUser, signupUser, getCurrentUser, logoutUser, restoreSession } from "./lib/authService";
 
 const queryClient = new QueryClient();
 
 const App = () => {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userName, setUserName] = useState("User");
+  const [isLoading, setIsLoading] = useState(true);
 
+  // Restore session on app startup
   useEffect(() => {
-    const currentUser = getCurrentUser();
-    if (currentUser) {
-      setUserName(currentUser.name);
-      setIsLoggedIn(true);
-    }
+    const initSession = async () => {
+      const sessionRestored = await restoreSession();
+      if (sessionRestored) {
+        const currentUser = getCurrentUser();
+        if (currentUser) {
+          setUserName(currentUser.name);
+          setIsLoggedIn(true);
+        }
+      }
+      setIsLoading(false);
+    };
+
+    initSession();
   }, []);
 
   const handleLogin = async (email: string, password: string) => {
-    loginUser(email, password);
-    const user = getCurrentUser();
-    setUserName(user.name);
-    setIsLoggedIn(true);
+    try {
+      const user = await loginUser(email, password);
+      setUserName(user.name);
+      setIsLoggedIn(true);
+    } catch (error) {
+      throw error;
+    }
   };
 
   const handleSignup = async (name: string, email: string, password: string) => {
-    signupUser(name, email, password);
-    setUserName(name);
-    setIsLoggedIn(true);
+    try {
+      await signupUser(name, email, password);
+      setUserName(name);
+      setIsLoggedIn(true);
+    } catch (error) {
+      throw error;
+    }
   };
 
   const handleLogout = () => {
@@ -48,6 +65,19 @@ const App = () => {
     setIsLoggedIn(false);
     setUserName("User");
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/20 mb-4">
+            <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+          </div>
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <QueryClientProvider client={queryClient}>

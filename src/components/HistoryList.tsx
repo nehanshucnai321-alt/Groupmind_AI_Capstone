@@ -1,7 +1,24 @@
 import { useEffect, useState } from "react";
-import { Calendar, Trophy, XCircle, Target, ChevronRight } from "lucide-react";
+import { Calendar, Trophy, Target, ChevronRight, Loader2 } from "lucide-react";
 import HistoryDetail from "./HistoryDetail";
 import { getCurrentUser } from "@/lib/authService";
+import { fetchUserArgumentHistory } from "@/lib/debateService";
+import { toast } from "sonner";
+
+interface ArgumentWithScores {
+  messageId: string;
+  argumentText: string;
+  submittedAt: string;
+  votes: number;
+  debateId: string;
+  debateTitle: string;
+  logicScore: number;
+  evidenceScore: number;
+  toneScore: number;
+  persuasivenessScore: number;
+  overallScore: number;
+  feedback: string;
+}
 
 interface DebateHistory {
   id: string;
@@ -21,17 +38,8 @@ interface DebateHistory {
     tone: number;
     persuasiveness: number;
   };
+  feedback: string;
   userEmail?: string;
-}
-
-interface StoredDebate {
-  id: string;
-  title: string;
-  description: string;
-  createdBy: string;
-  debaters: string[];
-  spectators: string[];
-  createdAt?: string;
 }
 
 const HistoryList = () => {
@@ -39,126 +47,81 @@ const HistoryList = () => {
     null
   );
   const [history, setHistory] = useState<DebateHistory[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const currentUser = getCurrentUser();
+  const userId = currentUser?.userId;
   const userEmail = currentUser?.email || "";
 
   useEffect(() => {
-    const savedHistory: DebateHistory[] = JSON.parse(
-      localStorage.getItem(`history_${userEmail}`) || "[]"
-    );
-
-    const savedRooms: StoredDebate[] = JSON.parse(
-      localStorage.getItem("groupmind_debates") || "[]"
-    );
-
-    const userRooms = savedRooms.filter(
-      (room) =>
-        room.createdBy === userEmail ||
-        room.debaters.includes(userEmail) ||
-        room.spectators.includes(userEmail)
-    );
-
-    const roomHistory: DebateHistory[] = userRooms.map((room) => {
-      const isCreator = room.createdBy === userEmail;
-      const isDebater = room.debaters.includes(userEmail);
-
-      return {
-        id: room.id,
-        topic: room.title,
-        date: room.createdAt || new Date(Number(room.id)).toISOString(),
-        result: isDebater ? "Practice" : "Practice",
-        opponent:
-          room.debaters.length >= 2
-            ? "Another Debater"
-            : isCreator
-            ? "Waiting for opponent"
-            : "Spectator Mode",
-        finalScore: 0,
-        rounds: [
-          { name: "Opening", scoreA: 0, scoreB: 0 },
-          { name: "Rebuttal", scoreA: 0, scoreB: 0 },
-          { name: "Closing", scoreA: 0, scoreB: 0 },
-        ],
-        aiScores: {
-          logic: 0,
-          evidence: 0,
-          tone: 0,
-          persuasiveness: 0,
-        },
-        userEmail,
-      };
-    });
-
-    const combinedHistory = [...savedHistory];
-
-    roomHistory.forEach((roomItem) => {
-      const alreadyExists = combinedHistory.some(
-        (item) => item.id === roomItem.id
-      );
-
-      if (!alreadyExists) {
-        combinedHistory.push(roomItem);
+    const loadHistory = async () => {
+      if (!userId) {
+        setError('User not authenticated');
+        setIsLoading(false);
+        return;
       }
-    });
 
-    combinedHistory.sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        // Fetch user's argument history from API
+        const argumentsData = await fetchUserArgumentHistory(userId, 1, 50);
+
+        // Transform API data to DebateHistory format
+        const debateMap = new Map<string, DebateHistory>();
+
+        argumentsData.forEach((arg: ArgumentWithScores) => {
+          const debateId = arg.debateId;
+
+          if (!debateMap.has(debateId)) {
+            debateMap.set(debateId, {
+              id: debateId,
+              topic: arg.debateTitle,
+              date: arg.submittedAt,
+              result: "Practice",
+              opponent: "Debater",
+              finalScore: arg.overallScore,
+              rounds: [],
+              aiScores: {
+                logic: arg.logicScore,
+                evidence: arg.evidenceScore,
+                tone: arg.toneScore,
+                persuasiveness: arg.persuasivenessScore,
+              },
+              feedback: arg.feedback,
+              userEmail,
+            });
+          }
+        });
+
+        const historyArray = Array.from(debateMap.values())
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+        setHistory(historyArray);
+      } catch (err: any) {
+        console.error('Failed to load history:', err);
+        setError(err.message || 'Failed to load debate history');
+        toast.error('Could not load debate history');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    loadHistory();
+  }, [userId, userEmail]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-8 h-8 text-primary animate-spin" />
+          <p className="text-muted-foreground">Loading your debate history...</p>
+        </div>
+      </div>
     );
-
-    setHistory(combinedHistory);
-  }, [userEmail]);
-
-  const getResultIcon = (result: string) => {
-    switch (result) {
-      case "Won":
-        return <Trophy className="w-4 h-4 text-success" />;
-      case "Lost":
-        return <XCircle className="w-4 h-4 text-destructive" />;
-      default:
-        return <Target className="w-4 h-4 text-muted-foreground" />;
-    }
-  };
-
-  const getResultStyle = (result: string) => {
-    switch (result) {
-      case "Won":
-        return "bg-success/10 text-success border-success/20";
-      case "Lost":
-        return "bg-destructive/10 text-destructive border-destructive/20";
-      default:
-        return "bg-muted text-muted-foreground border-border";
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const parsedDate = new Date(dateString);
-
-    if (Number.isNaN(parsedDate.getTime())) {
-      return "Unknown date";
-    }
-
-    return parsedDate.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  const totalDebates = history.length;
-  const wins = history.filter((d) => d.result === "Won").length;
-  const completedDebates = history.filter((d) => d.result !== "Practice").length;
-
-  const winRate =
-    completedDebates > 0 ? Math.round((wins / completedDebates) * 100) : 0;
-
-  const avgScore =
-    history.length > 0
-      ? Math.round(
-          history.reduce((acc, debate) => acc + debate.finalScore, 0) /
-            history.length
-        )
-      : 0;
+  }
 
   if (selectedDebate) {
     return (
@@ -173,85 +136,94 @@ const HistoryList = () => {
     <div className="min-h-screen bg-background">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
-        <div className="mb-8 animate-fade-in">
-          <h1 className="font-display text-3xl font-bold">Debate History</h1>
-          <p className="text-muted-foreground mt-1">
-            Review your past debates and performance
+        <div className="mb-8">
+          <h1 className="font-display text-3xl font-bold">Your Debate History</h1>
+          <p className="text-muted-foreground mt-2">
+            Review your past debates and AI-generated scores
           </p>
         </div>
 
-        {/* Stats Summary */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
-          {[
-            { label: "Total Debates", value: totalDebates },
-            { label: "Wins", value: wins },
-            { label: "Win Rate", value: `${winRate}%` },
-            { label: "Avg Score", value: avgScore },
-          ].map((stat, index) => (
-            <div
-              key={stat.label}
-              className="card-base p-4 text-center animate-slide-up"
-              style={{ animationDelay: `${index * 0.1}s` }}
-            >
-              <p className="text-2xl font-display font-bold gradient-text">
-                {stat.value}
-              </p>
-              <p className="text-sm text-muted-foreground">{stat.label}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* History List */}
-        <div className="card-base overflow-hidden">
-          <div className="p-4 border-b border-border">
-            <h2 className="font-display font-semibold">Past Debates</h2>
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6 text-red-700">
+            {error}
           </div>
+        )}
 
-          {history.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground">
-              No debate history yet. Create or join a debate to see it here.
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {history.map((debate, index) => (
-                <button
-                  key={debate.id}
-                  onClick={() => setSelectedDebate(debate)}
-                  className="w-full flex items-center gap-4 p-4 text-left transition-colors hover:bg-secondary/50 animate-fade-in"
-                  style={{ animationDelay: `${index * 0.05}s` }}
-                >
+        {history.length === 0 ? (
+          <div className="card-base p-12 text-center">
+            <Calendar className="w-16 h-16 text-muted-foreground/50 mx-auto mb-4" />
+            <h3 className="text-lg font-semibold mb-2">No debates yet</h3>
+            <p className="text-muted-foreground">
+              Create a debate and submit arguments to see your history here.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {history.map((debate, index) => (
+              <div
+                key={`${debate.id}-${index}`}
+                onClick={() => setSelectedDebate(debate)}
+                className="card-base p-4 sm:p-6 hover:shadow-md hover:border-primary/50 transition-all cursor-pointer group"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  {/* Left Content */}
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold truncate mb-1">
-                      {debate.topic}
-                    </h3>
-
-                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5" />
-                        {formatDate(debate.date)}
-                      </span>
-
-                      <span>vs {debate.opponent}</span>
+                    <div className="flex items-start gap-3">
+                      <div className="mt-1">
+                        <Target className="w-5 h-5 text-primary flex-shrink-0" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="font-semibold text-lg truncate group-hover:text-primary transition-colors">
+                          {debate.topic}
+                        </h3>
+                        <div className="flex flex-wrap gap-2 mt-2 text-sm text-muted-foreground">
+                          <span>{new Date(debate.date).toLocaleDateString()}</span>
+                          <span>•</span>
+                          <span>vs {debate.opponent}</span>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border ${getResultStyle(
-                        debate.result
-                      )}`}
-                    >
-                      {getResultIcon(debate.result)}
-                      {debate.result}
+                  {/* Right Scores */}
+                  <div className="flex items-center gap-6 sm:gap-4 flex-wrap sm:flex-nowrap">
+                    <div className="text-center">
+                      <div className="text-xs text-muted-foreground uppercase font-semibold">Overall</div>
+                      <div className={`text-2xl font-bold ${
+                        debate.finalScore >= 80 ? 'text-green-600' :
+                        debate.finalScore >= 60 ? 'text-blue-600' :
+                        debate.finalScore >= 40 ? 'text-yellow-600' :
+                        'text-red-600'
+                      }`}>
+                        {debate.finalScore.toFixed(0)}
+                      </div>
                     </div>
 
-                    <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                    <div className="hidden sm:flex items-center text-primary opacity-0 group-hover:opacity-100 transition-opacity">
+                      <ChevronRight className="w-5 h-5" />
+                    </div>
                   </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+                </div>
+
+                {/* Score Badges */}
+                <div className="mt-4 pt-4 border-t flex flex-wrap gap-2">
+                  <span className="badge badge-secondary text-xs">
+                    Logic: {debate.aiScores.logic}
+                  </span>
+                  <span className="badge badge-secondary text-xs">
+                    Evidence: {debate.aiScores.evidence}
+                  </span>
+                  <span className="badge badge-secondary text-xs">
+                    Tone: {debate.aiScores.tone}
+                  </span>
+                  <span className="badge badge-secondary text-xs">
+                    Persuasiveness: {debate.aiScores.persuasiveness}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

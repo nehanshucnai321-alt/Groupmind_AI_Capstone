@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, X, Users, Clock, Trash2, Timer } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "@/lib/authService";
+import { fetchDebates, createDebate, joinDebate, deleteDebate } from "@/lib/debateService";
 
 interface Debate {
   id: string;
@@ -19,8 +20,6 @@ interface DashboardProps {
   userName: string;
 }
 
-const STORAGE_KEY = "groupmind_debates";
-
 const Dashboard = ({ userName }: DashboardProps) => {
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
@@ -35,183 +34,107 @@ const Dashboard = ({ userName }: DashboardProps) => {
     durationMinutes: 5,
   });
 
-  const normalizeDebate = (debate: Debate): Debate => ({
-    ...debate,
-    debaters: Array.isArray(debate.debaters) ? debate.debaters : [],
-    spectators: Array.isArray(debate.spectators) ? debate.spectators : [],
-    durationMinutes: debate.durationMinutes || 5,
-    createdAt: debate.createdAt || new Date(Number(debate.id)).toISOString(),
-  });
-
-  const getSavedDebates = (): Debate[] => {
-    try {
-      const savedDebates = localStorage.getItem(STORAGE_KEY);
-      const parsed = savedDebates ? JSON.parse(savedDebates) : [];
-      return parsed.map(normalizeDebate);
-    } catch (error) {
-      console.error("Failed to load debates:", error);
-      return [];
-    }
-  };
-
-  const saveDebates = (updatedDebates: Debate[]) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedDebates));
-    setDebates(updatedDebates);
-  };
-
   useEffect(() => {
-    setDebates(getSavedDebates());
+    const loadDebates = async () => {
+      try {
+        const data = await fetchDebates();
+        // Normalize debates from API to ensure consistent structure
+        const normalized = (data || []).map((debate: any) => ({
+          ...debate,
+          debaters: Array.isArray(debate.debaters) ? debate.debaters : [],
+          spectators: Array.isArray(debate.spectators) ? debate.spectators : [],
+          durationMinutes: debate.durationMinutes || 5,
+        }));
+        setDebates(normalized);
+      } catch (error) {
+        console.error("Failed to load debates:", error);
+        setDebates([]);
+      }
+    };
+
+    loadDebates();
   }, []);
 
-  const createDebate = () => {
+  const createDebateHandler = async () => {
     if (!form.title.trim()) {
       alert("Please enter a debate title.");
       return;
     }
 
-    const debate: Debate = {
-      id: Date.now().toString(),
-      title: form.title.trim(),
-      description: form.description.trim(),
-      createdBy: userEmail,
-      debaters: [userEmail],
-      spectators: [],
-      durationMinutes: Number(form.durationMinutes),
-      createdAt: new Date().toISOString(),
-    };
+    try {
+      const debate = await createDebate({
+        title: form.title.trim(),
+        description: form.description.trim(),
+        durationMinutes: Number(form.durationMinutes),
+      });
 
-    const savedDebates = getSavedDebates();
-    const updatedDebates = [...savedDebates, debate];
+      setForm({
+        title: "",
+        description: "",
+        durationMinutes: 5,
+      });
 
-    saveDebates(updatedDebates);
+      setShowModal(false);
 
-    setForm({
-      title: "",
-      description: "",
-      durationMinutes: 5,
-    });
-
-    setShowModal(false);
-
-    navigate(`/debate/${debate.id}`, {
-      state: {
-        debate,
-        role: "debater_A",
-      },
-    });
+      navigate(`/debate/${debate.id}`, {
+        state: {
+          debate,
+          role: "debater_A",
+        },
+      });
+    } catch (error) {
+      console.error("Failed to create debate:", error);
+      alert("Failed to create debate. Please try again.");
+    }
   };
 
-  const joinAsDebater = (id: string) => {
-    const savedDebates = getSavedDebates();
-    const debate = savedDebates.find((d) => d.id === id);
-
-    if (!debate) {
-      alert("This debate room could not be found.");
-      setDebates(savedDebates);
-      return;
-    }
-
-    const alreadyDebater = debate.debaters.includes(userEmail);
-
-    if (alreadyDebater) {
-      const role = debate.debaters[0] === userEmail ? "debater_A" : "debater_B";
+  const joinAsDebater = async (id: string) => {
+    try {
+      const debate = await joinDebate(id, 'debater');
 
       navigate(`/debate/${id}`, {
         state: {
           debate,
-          role,
+          role: "debater_B",
         },
       });
-
-      return;
+    } catch (error) {
+      console.error("Failed to join debate:", error);
+      alert("Failed to join debate. The room may be full or doesn't exist.");
     }
-
-    if (debate.debaters.length >= 2) {
-      alert("This debate room is full. You can spectate instead.");
-      return;
-    }
-
-    const newDebaters = [...debate.debaters, userEmail];
-
-    const updatedDebate: Debate = {
-      ...debate,
-      debaters: newDebaters,
-      spectators: debate.spectators.filter((email) => email !== userEmail),
-      startedAt:
-        newDebaters.length >= 2 && !debate.startedAt
-          ? new Date().toISOString()
-          : debate.startedAt,
-    };
-
-    const updatedDebates = savedDebates.map((d) =>
-      d.id === id ? updatedDebate : d
-    );
-
-    saveDebates(updatedDebates);
-
-    navigate(`/debate/${id}`, {
-      state: {
-        debate: updatedDebate,
-        role: "debater_B",
-      },
-    });
   };
 
-  const joinAsSpectator = (id: string) => {
-    const savedDebates = getSavedDebates();
-    const debate = savedDebates.find((d) => d.id === id);
+  const joinAsSpectator = async (id: string) => {
+    try {
+      const debate = await joinDebate(id, 'spectator');
 
-    if (!debate) {
-      alert("This debate room could not be found.");
-      setDebates(savedDebates);
-      return;
+      navigate(`/debate/${id}`, {
+        state: {
+          debate,
+          role: "spectator",
+        },
+      });
+    } catch (error) {
+      console.error("Failed to join debate:", error);
+      alert("Failed to join debate. Please try again.");
     }
-
-    const alreadyDebater = debate.debaters.includes(userEmail);
-    const alreadySpectator = debate.spectators.includes(userEmail);
-
-    let updatedDebate = debate;
-
-    if (!alreadyDebater && !alreadySpectator) {
-      updatedDebate = {
-        ...debate,
-        spectators: [...debate.spectators, userEmail],
-      };
-
-      const updatedDebates = savedDebates.map((d) =>
-        d.id === id ? updatedDebate : d
-      );
-
-      saveDebates(updatedDebates);
-    }
-
-    navigate(`/debate/${id}`, {
-      state: {
-        debate: updatedDebate,
-        role: "spectator",
-      },
-    });
   };
 
-  const deleteDebate = (id: string) => {
-    const savedDebates = getSavedDebates();
-    const debate = savedDebates.find((d) => d.id === id);
-
-    if (!debate) return;
-
-    if (debate.createdBy !== userEmail) {
-      alert("Only the room creator can delete this debate.");
-      return;
-    }
-
+  const deleteDebateHandler = async (id: string) => {
     const confirmDelete = window.confirm(
       "Are you sure you want to delete this debate room?"
     );
 
     if (!confirmDelete) return;
 
-    const updatedDebates = savedDebates.filter((d) => d.id !== id);
-    saveDebates(updatedDebates);
+    try {
+      await deleteDebate(id);
+      const updatedDebates = debates.filter((d) => d.id !== id);
+      setDebates(updatedDebates);
+    } catch (error) {
+      console.error("Failed to delete debate:", error);
+      alert("Failed to delete debate. You may not have permission.");
+    }
   };
 
   return (
@@ -262,7 +185,7 @@ const Dashboard = ({ userName }: DashboardProps) => {
 
                   {canDelete && (
                     <button
-                      onClick={() => deleteDebate(debate.id)}
+                      onClick={() => deleteDebateHandler(debate.id)}
                       className="h-10 w-10 flex items-center justify-center rounded-lg bg-red-100 text-red-600 hover:bg-red-200 transition"
                       title="Delete room"
                     >
@@ -376,7 +299,7 @@ const Dashboard = ({ userName }: DashboardProps) => {
                 <option value={30}>30 minutes</option>
               </select>
 
-              <button onClick={createDebate} className="btn-primary w-full py-3">
+              <button onClick={createDebateHandler} className="btn-primary w-full py-3">
                 Create Debate
               </button>
             </div>
